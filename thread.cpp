@@ -7,10 +7,15 @@
 #include <signal.h>
 #include <sys/time.h>
 #include "thread.h"
+#include <unordered_map>
+
+
 
 using namespace std;
 
 #define STACK_SIZE (32 * 1024) // 32 KB
+
+
 
 // Thread states
 typedef enum thread_state {
@@ -34,6 +39,13 @@ bool thread_lib_init = false;
 TCB* current_thread = nullptr;
 int thread_id_counter = 0;
 queue<TCB*> ready_queue;
+
+struct mutex_state {
+    int owner = -1;              // thread id of the holder, -1 = unlocked
+    queue<TCB*> waiters;
+};
+
+static unordered_map<int, mutex_state> mutexes;
 
 // scheduler runs on main's stack inside thread_init
 static ucontext_t scheduler_ctx;
@@ -172,4 +184,41 @@ void thread_yield(void) {
     ready_queue.push(thread);
     swapcontext(&(thread->context), &scheduler_ctx);
     interrupt_enable();
+}
+
+void thread_mutex_lock(int id){
+    if(!thread_lib_init)return;
+    interrupt_disable();
+    if(current_thread->thread_id ==mutexes[id].owner){
+        interrupt_enable();
+        return;
+    }
+    if(mutexes[id].owner!=-1){
+        current_thread->state=BLOCKED;
+        mutexes[id].waiters.push(current_thread);
+        swapcontext(&(current_thread->context), &scheduler_ctx);
+    }
+    mutexes[id].owner = current_thread->thread_id;
+    interrupt_enable();
+}
+
+int  thread_mutex_unlock(int id){
+    if(!thread_lib_init)return -1;
+    interrupt_disable();
+    if(mutexes[id].owner!=current_thread->thread_id){
+        interrupt_enable();
+        return -1;
+    }
+    else if(mutexes[id].waiters.size()==0){
+            mutexes[id].owner=-1;
+        }
+        else{
+        TCB* thread = mutexes[id].waiters.front();
+        mutexes[id].waiters.pop();
+        mutexes[id].owner=thread->thread_id;
+        thread->state=RUNNABLE;
+        ready_queue.push(thread);
+    }
+    interrupt_enable();
+    return 0;
 }
