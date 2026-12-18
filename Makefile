@@ -6,18 +6,28 @@ CXXFLAGS=-Wall -Wextra -g
 OBJ=main.o thread.o
 
 # Default target
-all: mythreads
+all: mythreads threadtest
 
 # Link step
 mythreads: $(OBJ)
 	$(CXX) $(CXXFLAGS) -o mythreads $(OBJ)
 
-main.o thread.o: thread.h
+# Tests
+threadtest: test.o thread.o
+	$(CXX) $(CXXFLAGS) -o threadtest test.o thread.o
 
-# Run under valgrind memcheck
-valgrind: mythreads
-	valgrind --leak-check=full --show-leak-kinds=all ./mythreads
+main.o test.o thread.o: thread.h
+
+test: threadtest
+	./threadtest
+
+# Run the demo and the quick tests under valgrind memcheck
+valgrind: mythreads threadtest
+	valgrind --leak-check=full --error-exitcode=1 ./mythreads
+	valgrind --leak-check=full --error-exitcode=1 ./threadtest quick
 
 # Cleanup
 clean:
-	rm -f *.o mythreads
+	rm -f *.o mythreads threadtest
+
+.PHONY: all test valgrind clean
