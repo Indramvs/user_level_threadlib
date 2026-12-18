@@ -1,21 +1,15 @@
-#include <cstdio>
-#include <cstdlib>
 #include <iostream>
 #include <new>
 #include <queue>
+#include <unordered_map>
 #include <ucontext.h>
 #include <signal.h>
 #include <sys/time.h>
 #include "thread.h"
-#include <unordered_map>
-
-
 
 using namespace std;
 
 #define STACK_SIZE (32 * 1024) // 32 KB
-
-
 
 // Thread states
 typedef enum thread_state {
@@ -35,10 +29,10 @@ typedef struct TCB {
 } TCB;
 
 // Global variables
-bool thread_lib_init = false;
-TCB* current_thread = nullptr;
-int thread_id_counter = 0;
-queue<TCB*> ready_queue;
+static bool thread_lib_init = false;
+static TCB* current_thread = nullptr;
+static int thread_id_counter = 0;
+static queue<TCB*> ready_queue;
 
 struct mutex_state {
     int owner = -1;              // thread id of the holder, -1 = unlocked
@@ -56,10 +50,11 @@ static ucontext_t scheduler_ctx;
 static sigset_t timer_mask;
 
 static void interrupt_disable(void){
-    sigprocmask(SIG_BLOCK, &timer_mask,nullptr);
+    sigprocmask(SIG_BLOCK, &timer_mask, nullptr);
 }
+
 static void interrupt_enable(void){
-    sigprocmask(SIG_UNBLOCK, &timer_mask,nullptr);
+    sigprocmask(SIG_UNBLOCK, &timer_mask, nullptr);
 }
 
 static void timer_handler(int){
@@ -72,8 +67,6 @@ static void timer_handler(int){
     ready_queue.push(thread);
     swapcontext(&(thread->context), &scheduler_ctx);
 }
-
-static struct sigaction sa;
 
 // every thread starts here, returning goes back to the scheduler via uc_link
 static void thread_start(void) {
@@ -95,14 +88,13 @@ void thread_init(func_t func, int timeslice_us) {
     thread_lib_init = true;
 
     sigemptyset(&timer_mask);
-
     sigaddset(&timer_mask, SIGALRM);
 
+    struct sigaction sa = {};
     sa.sa_handler = timer_handler;
     sigemptyset(&sa.sa_mask);
     sa.sa_flags = SA_RESTART;
     sigaction(SIGALRM, &sa, nullptr);
-    struct itimerval timer = {};    
 
     if (thread_create(func) != 0) {
         thread_lib_init = false;
@@ -110,6 +102,7 @@ void thread_init(func_t func, int timeslice_us) {
     }
     interrupt_disable();
     if(timeslice_us>0){
+        struct itimerval timer = {};
         timer.it_value.tv_sec = timeslice_us / 1000000;
         timer.it_value.tv_usec = timeslice_us % 1000000;
         timer.it_interval.tv_sec = timeslice_us / 1000000;
@@ -117,10 +110,8 @@ void thread_init(func_t func, int timeslice_us) {
         setitimer(ITIMER_REAL, &timer, nullptr);
     }
     while (true) {
-        if (ready_queue.empty()) {
-            cout << "exiting from thread library!\n";
+        if (ready_queue.empty())
             break;
-        }
         TCB* thread = ready_queue.front();
         ready_queue.pop();
         thread->state = RUNNING;
@@ -179,7 +170,7 @@ void thread_yield(void) {
     // nothing else to run, keep going
     if (ready_queue.empty()){
         interrupt_enable();
-         return;
+        return;
     }
 
     TCB* thread = current_thread;
@@ -222,7 +213,7 @@ void thread_mutex_lock(int id){
     interrupt_enable();
 }
 
-int  thread_mutex_unlock(int id){
+int thread_mutex_unlock(int id){
     if(!thread_lib_init)return -1;
     interrupt_disable();
     int ret = unlock_internal(id);
