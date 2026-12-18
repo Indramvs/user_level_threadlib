@@ -1,16 +1,22 @@
 # Compiler and flags
-CC=gcc
-CFLAGS=-Wall -Wextra -g         # Good: enables warnings and debugging symbols
+CXX=g++
+CXXFLAGS=-Wall -Wextra -g
 
 # Object files
-OBJ=main.o thread.o mymalloc.o  # List all object files
+OBJ=main.o thread.o
 
 # Default target
 all: mythreads
 
 # Link step
 mythreads: $(OBJ)
-	$(CC) $(CFLAGS) -o mythreads $(OBJ)
+	$(CXX) $(CXXFLAGS) -o mythreads $(OBJ)
+
+main.o thread.o: thread.h
+
+# Run under valgrind memcheck
+valgrind: mythreads
+	valgrind --leak-check=full --show-leak-kinds=all ./mythreads
 
 # Cleanup
 clean:

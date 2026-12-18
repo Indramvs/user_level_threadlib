@@ -1,0 +1,5 @@
+*.o
+mythreads
+threadtest
+threadbench
+vgcore.*

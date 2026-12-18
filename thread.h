@@ -1,9 +1,13 @@
 #ifndef THREAD_H
 #define THREAD_H
 
-int thread_create(void (*func)(void));
-void thread_yield();
-void thread_exit();
-void thread_init();
+typedef void (*func_t)(void);
+
+// init the thread library and start the first thread
+// returns when all threads have finished
+void thread_init(func_t func, int timeslice_us);
+
+int thread_create(func_t func);
+void thread_yield(void);
 
 #endif
