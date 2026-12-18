@@ -47,6 +47,9 @@ struct mutex_state {
 
 static unordered_map<int, mutex_state> mutexes;
 
+// cv id -> threads waiting on it
+static unordered_map<int, queue<TCB*>> cvs;
+
 // scheduler runs on main's stack inside thread_init
 static ucontext_t scheduler_ctx;
 
@@ -186,39 +189,85 @@ void thread_yield(void) {
     interrupt_enable();
 }
 
-void thread_mutex_lock(int id){
-    if(!thread_lib_init)return;
-    interrupt_disable();
-    if(current_thread->thread_id ==mutexes[id].owner){
-        interrupt_enable();
-        return;
-    }
+// lock and unlock logic, interrupts must already be disabled
+static void lock_internal(int id){
+    if(current_thread->thread_id ==mutexes[id].owner)return;
     if(mutexes[id].owner!=-1){
         current_thread->state=BLOCKED;
         mutexes[id].waiters.push(current_thread);
         swapcontext(&(current_thread->context), &scheduler_ctx);
     }
     mutexes[id].owner = current_thread->thread_id;
-    interrupt_enable();
 }
 
-int  thread_mutex_unlock(int id){
-    if(!thread_lib_init)return -1;
-    interrupt_disable();
-    if(mutexes[id].owner!=current_thread->thread_id){
-        interrupt_enable();
-        return -1;
+static int unlock_internal(int id){
+    if(mutexes[id].owner!=current_thread->thread_id)return -1;
+    if(mutexes[id].waiters.size()==0){
+        mutexes[id].owner=-1;
     }
-    else if(mutexes[id].waiters.size()==0){
-            mutexes[id].owner=-1;
-        }
-        else{
+    else{
         TCB* thread = mutexes[id].waiters.front();
         mutexes[id].waiters.pop();
         mutexes[id].owner=thread->thread_id;
         thread->state=RUNNABLE;
         ready_queue.push(thread);
     }
+    return 0;
+}
+
+void thread_mutex_lock(int id){
+    if(!thread_lib_init)return;
+    interrupt_disable();
+    lock_internal(id);
+    interrupt_enable();
+}
+
+int  thread_mutex_unlock(int id){
+    if(!thread_lib_init)return -1;
+    interrupt_disable();
+    int ret = unlock_internal(id);
+    interrupt_enable();
+    return ret;
+}
+
+// release the lock and sleep as one step, so a signal can't slip in between
+int thread_cond_wait(int lock_id, int cv_id){
+    if(!thread_lib_init)return -1;
+    interrupt_disable();
+    if(unlock_internal(lock_id) != 0){
+        interrupt_enable();
+        return -1;
+    }
+    current_thread->state=BLOCKED;
+    cvs[cv_id].push(current_thread);
+    swapcontext(&(current_thread->context), &scheduler_ctx);
+
+    // woken by signal or broadcast, the lock may be taken by now
+    lock_internal(lock_id);
     interrupt_enable();
     return 0;
+}
+
+void thread_cond_signal(int cv_id){
+    if(!thread_lib_init)return;
+    interrupt_disable();
+    if(cvs[cv_id].size()!=0){
+        TCB* thread = cvs[cv_id].front();
+        cvs[cv_id].pop();
+        thread->state=RUNNABLE;
+        ready_queue.push(thread);
+    }
+    interrupt_enable();
+}
+
+void thread_cond_broadcast(int cv_id){
+    if(!thread_lib_init)return;
+    interrupt_disable();
+    while(cvs[cv_id].size()!=0){
+        TCB* thread = cvs[cv_id].front();
+        cvs[cv_id].pop();
+        thread->state=RUNNABLE;
+        ready_queue.push(thread);
+    }
+    interrupt_enable();
 }

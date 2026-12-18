@@ -13,4 +13,9 @@ void thread_yield(void);
 void thread_mutex_lock(int id);
 int  thread_mutex_unlock(int id);
 
+// Mesa semantics: signal doesn't hand over the lock, so call wait in a while loop
+int  thread_cond_wait(int lock_id, int cv_id);
+void thread_cond_signal(int cv_id);
+void thread_cond_broadcast(int cv_id);
+
 #endif
